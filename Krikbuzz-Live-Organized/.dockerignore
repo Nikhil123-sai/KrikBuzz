@@ -1,0 +1,13 @@
+.git
+.venv
+data
+.env
+__pycache__
+tests
+docs
+.env.*
+*.pem
+*.key
+*.sqlite3
+*.log
+venv/

@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: krikbuzz-live
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r requirements-scale.txt
+    startCommand: uvicorn backend.krikbuzz.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    disk:
+      name: krikbuzz-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: DATA_DIR
+        value: /var/data
+      - key: JWT_SECRET
+        generateValue: true
+      - key: BALL_INTERVAL
+        value: "2.5"
+      - key: AI_API_KEY
+        sync: false
+      - key: AI_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: AI_MODEL
+        value: llama-3.1-8b-instant
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false

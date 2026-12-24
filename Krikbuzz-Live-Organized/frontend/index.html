@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101e27">
+  <meta name="description" content="Krikbuzz Live — a real-time cricket match centre.">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/css/style.css">
+  <title>Krikbuzz Live · Match Centre</title>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to match</a>
+  <header class="topbar">
+    <div class="nav-inner">
+      <a href="/" class="brand" aria-label="Krikbuzz Live home"><span class="brand-symbol">K<span></span></span>krikbuzz<span class="brand-live">live</span></a>
+      <div class="nav-actions"><span class="connection" id="connection" role="status"><i></i> Connecting</span><button class="outline compact" id="account-btn">Sign in</button></div>
+    </div>
+  </header>
+  <main class="shell" id="main">
+    <section class="page-heading">
+      <div><p class="eyebrow"><span class="red-dot"></span> LIVE CRICKET</p><h1>Match centre</h1><p class="muted" id="match-context" role="status">Waiting for match data…</p></div>
+      <div class="match-meta"><span class="pill" id="format">6-OVER DEMO</span><span id="innings-tag">Innings —</span></div>
+    </section>
+    <section class="score-card" aria-label="Live score">
+      <div class="score-top"><div class="match-title"><span class="live-label" id="score-status">CONNECTING</span><span>Premier Demo League</span></div><span id="updated">Waiting for first delivery</span></div>
+      <div class="score-content">
+        <div class="team"><div class="crest mumbai">M<span>M</span></div><div><div class="team-name">Mumbai Mavericks</div><span class="team-code">MUM</span></div></div>
+        <div class="score-focus"><div id="batting-team">MUM batting</div><div class="score-number" id="score">0<span>/0</span></div><div id="overs">0.0 overs</div></div>
+        <div class="team opponent"><div class="crest delhi">D<span>D</span></div><div><div class="team-name">Delhi Dynamos</div><span class="team-code">DEL</span></div></div>
+      </div>
+      <div class="score-bottom">
+        <div><span>Run rate</span><strong id="rate">0.00</strong></div>
+        <div><span id="target-label">Innings</span><strong id="target">—</strong></div>
+        <div class="recent"><span>Recent balls</span><div id="recent-balls" class="chips"><span class="subtle">—</span></div></div>
+      </div>
+    </section>
+    <nav class="jump" aria-label="Match shortcuts">
+      <a href="#feed-tab">Feed</a><a href="#predict">Predict</a><a href="#leaders">Ranks</a><a href="#fans">Chat</a><a href="#assistant">Ask</a>
+    </nav>
+    <div class="match-grid">
+      <div class="primary">
+        <section class="panel">
+          <div class="tabs" role="tablist" aria-label="Match details">
+            <button role="tab" id="feed-tab" aria-controls="feed-panel" tabindex="0" aria-selected="true" data-tab="feed" class="selected">Commentary</button>
+            <button role="tab" id="scorecard-tab" aria-controls="scorecard-panel" tabindex="-1" aria-selected="false" data-tab="scorecard">Scorecard</button>
+            <button role="tab" id="summary-tab" aria-controls="summary-panel" tabindex="-1" aria-selected="false" data-tab="summary">Highlights</button>
+          </div>
+          <div class="tab-content" id="feed-panel" role="tabpanel" aria-labelledby="feed-tab" tabindex="0">
+            <div class="panel-title"><div><h2>Ball by ball</h2><p class="muted">Live delivery updates</p></div><span class="live-dot" aria-label="Live"></span></div>
+            <div id="feed" class="feed"><p class="empty">Waiting for the simulator to bowl…</p></div>
+          </div>
+          <div class="tab-content" id="scorecard-panel" role="tabpanel" aria-labelledby="scorecard-tab" tabindex="0" hidden>
+            <div class="panel-title"><div><h2>Batting scorecard</h2><p class="muted" id="scorecard-label">Current innings</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>Batter</th><th>R</th><th>B</th><th>SR</th></tr></thead><tbody id="batters"></tbody></table></div>
+          </div>
+          <div class="tab-content" id="summary-panel" role="tabpanel" aria-labelledby="summary-tab" tabindex="0" hidden>
+            <div class="panel-title"><div><h2>Innings highlights</h2><p class="muted">Completed innings</p></div></div><div id="summaries"><p class="empty">Highlights appear at the end of an innings.</p></div>
+          </div>
+        </section>
+      </div>
+      <aside class="secondary">
+        <section id="predict" class="panel prediction-panel">
+          <div class="panel-title"><div><p class="eyebrow accent">FAN PREDICTIONS</p><h2>Call the next over</h2></div><span class="small-icon" aria-hidden="true">↗</span></div>
+          <p id="prediction-window" class="muted">Loading next over…</p>
+          <div class="buckets" role="group" aria-label="Predict runs in the next over">
+            <button data-bucket="0-5"><strong>0–5</strong><span>runs</span></button>
+            <button data-bucket="6-10"><strong>6–10</strong><span>runs</span></button>
+            <button data-bucket="11+"><strong>11+</strong><span>runs</span></button>
+          </div>
+          <button class="primary-btn" id="predict-btn">Sign in to predict</button>
+          <p class="hint" id="prediction-message" role="status">Correct: +10 pts · Adjacent: +3 pts</p>
+          <div id="my-predictions" class="my-predictions"></div>
+        </section>
+        <section id="leaders" class="panel leaderboard">
+          <div class="panel-title"><div><h2>Leaderboard</h2><p class="muted">Top fan predictions</p></div><span class="small-icon" aria-hidden="true">🏆</span></div>
+          <div id="leaderboard"><p class="empty">No predictions yet. Be the first!</p></div>
+        </section>
+        <section id="fans" class="panel fan-panel">
+          <div class="panel-title"><div><h2>Fan chat</h2><p class="muted">Talk cricket, keep it respectful.</p></div><span class="live-dot" aria-label="Live"></span></div>
+          <div class="chat" id="chat" role="log" aria-label="Fan messages" aria-live="polite"><p class="empty">Start the conversation.</p></div>
+          <form class="inline-form" id="chat-form"><label class="sr-only" for="chat-input">Message</label><input id="chat-input" placeholder="Say something…" maxlength="400" required><button class="send" aria-label="Send message">→</button></form>
+          <p id="chat-message" class="hint" role="status"></p>
+        </section>
+        <section id="assistant" class="panel ask-panel">
+          <div class="panel-title"><div><p class="eyebrow accent">MATCH ASSISTANT</p><h2>Ask the match</h2></div><span class="small-icon" aria-hidden="true">✳</span></div>
+          <p class="muted">Answers based on recorded match data.</p>
+          <div class="quick-ask"><button data-question="Who is the top scorer?">Top scorer</button><button data-question="What is the current run rate?">Run rate</button><button data-question="What happened on the last ball?">Last ball</button></div>
+          <form class="inline-form" id="ask-form"><label class="sr-only" for="ask-input">Ask a question</label><input id="ask-input" placeholder="Ask about the match…" maxlength="300" required><button class="send voice" id="voice-btn" type="button" aria-label="Ask using voice" title="Voice input">🎙</button><button class="send" type="submit" aria-label="Ask">→</button></form>
+          <p class="hint" id="ai-state" role="status">Checking AI availability…</p><div id="answer" role="status" class="answer" hidden></div>
+        </section>
+      </aside>
+    </div>
+    <footer><span>Krikbuzz Live · Simulated cricket, real-time updates.</span><button class="text-btn" id="notify-btn">Enable wicket alerts</button></footer>
+  </main>
+  <dialog id="auth-dialog">
+    <form id="auth-form">
+      <div class="dialog-head"><h2 id="auth-title">Welcome back</h2><button type="button" class="close" id="close-auth" aria-label="Close">×</button></div>
+      <p class="muted" id="auth-subtitle">Sign in to predict and join the chat.</p>
+      <label id="name-label" hidden>Name<input id="auth-name" maxlength="60" autocomplete="name"></label>
+      <label>Email<input id="auth-email" type="email" required maxlength="254" autocomplete="email"></label>
+      <label>Password<input id="auth-password" type="password" required maxlength="128" autocomplete="current-password"></label>
+      <button class="primary-btn" id="auth-submit">Sign in</button>
+      <p id="auth-error" class="hint" role="alert"></p>
+      <button type="button" class="text-btn" id="auth-toggle">New here? Create an account</button>
+    </form>
+  </dialog>
+  <script type="module" src="/assets/js/app.js"></script>
+</body>
+</html>
