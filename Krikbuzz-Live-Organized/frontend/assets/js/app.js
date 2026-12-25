@@ -123,6 +123,7 @@ function onEvent(event){
 async function refreshFeatures(){
   try{
     features=await api('/features');
+    $('connection').title=features.simulation_mode==='connected-fans'?'Cloud demo runs while fans are connected; reconnects replay stored deliveries.':'Continuous simulator';
     $('ai-state').textContent=features.ai_configured?(features.ai_status==='ready'?'AI provider connected':features.ai_status==='unavailable'?'AI unavailable · verified fallback':'AI configured · checking provider'):'Verified match-data mode · no AI key configured';
   }catch{$('ai-state').textContent='Offline · cached scorecard';}
 }

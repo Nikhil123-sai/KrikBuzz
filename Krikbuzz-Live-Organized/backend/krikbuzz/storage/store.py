@@ -17,7 +17,7 @@ def balls_since(since, conn=None):
         "SELECT payload FROM balls WHERE match_id='demo' AND seq>? ORDER BY seq",(since,))]
 
 def append_event(conn, event):
-    event_id = conn.execute("INSERT INTO events(payload) VALUES(?)", (json.dumps(event),)).lastrowid
+    event_id = conn.execute("INSERT INTO events(payload) VALUES(?) RETURNING id", (json.dumps(event),)).fetchone()[0]
     # Only relay records expire. Ball history remains replayable indefinitely.
     if event_id % 512 == 0:
         conn.execute("DELETE FROM events WHERE id<=?", (event_id-8192,))

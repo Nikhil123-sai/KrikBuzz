@@ -81,5 +81,15 @@ class MultiInstanceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await self.clients[1].post("/api/matches/demo/chat",json={"text":"another"},headers=self.fan)).status_code,429)
                 self.assertEqual((await self.recv(reconnect,"chat"))["message"]["text"],"Good game 0")
             finally:await reconnect.close()
+            # Exercise cross-instance over locking and scoring with the same DB.
+            window=(await self.clients[0].get("/api/matches/demo")).json()["next_prediction"]
+            payload={**window,"bucket":"6-10"}
+            self.assertEqual((await self.clients[0].post("/api/matches/demo/predictions",json=payload,headers=self.fan)).status_code,201)
+            self.assertEqual((await self.clients[1].post("/api/matches/demo/predictions",json=payload,headers=self.fan)).status_code,409)
+            for i in range(6):
+                response=await self.clients[i%2].post("/api/matches/demo/simulate",params={"result":"1"},headers=self.admin)
+                self.assertEqual(response.status_code,200)
+            board=(await self.clients[1].get("/api/matches/demo/leaderboard")).json()["leaderboard"]
+            self.assertEqual(board[0]["points"],10)
             print(f"Two real processes / 50 clients / 5 balls: max {max(times):.1f} ms, avg {sum(times)/len(times):.1f} ms; Redis configured: {bool(os.getenv('REDIS_TEST_URL'))}")
         finally:await asyncio.gather(*(ws.close() for ws in sockets),return_exceptions=True)

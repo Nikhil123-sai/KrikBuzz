@@ -6,7 +6,7 @@ import json
 import os
 import secrets
 import time
-from backend.krikbuzz.core.config import DATA_DIR
+from backend.krikbuzz.core.config import DATA_DIR, VERCEL, DATABASE_URL
 
 def hash_password(password):
     salt = secrets.token_bytes(16)
@@ -27,6 +27,8 @@ def get_secret():
         if len(value) < 32:
             raise RuntimeError("JWT_SECRET must contain at least 32 characters")
         return value.encode()
+    if VERCEL or DATABASE_URL:
+        raise RuntimeError("Set a shared JWT_SECRET of at least 32 characters in the deployment environment")
     path = DATA_DIR / ".jwt-secret"
     try:
         with open(path, "xb") as f:

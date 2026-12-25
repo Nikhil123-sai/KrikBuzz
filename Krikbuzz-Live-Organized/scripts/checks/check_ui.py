@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory() as tmp:
             admin=api.post("/api/auth/login",json={"email":"operator@example.com","password":"test-admin-password"}).json()["token"]
             headers={"Authorization":"Bearer "+admin}
             with sync_playwright() as p:
-                browser=p.chromium.launch(headless=True)
+                browser=p.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM_PATH") or None)
                 context=browser.new_context(viewport={"width":390,"height":844})
                 page=context.new_page();errors=[]
                 page.on("pageerror",lambda error:errors.append(str(error)))

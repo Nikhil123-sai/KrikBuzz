@@ -1,0 +1,24 @@
+name: Cloud PostgreSQL contract
+on: [push, pull_request]
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: krikbuzz
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: krikbuzz_test
+        ports: ["5432:5432"]
+        options: --health-cmd="pg_isready -U krikbuzz -d krikbuzz_test" --health-interval=5s --health-timeout=3s --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - name: PostgreSQL multi-instance replay, fan-out, auth, chat
+        env:
+          DATABASE_URL: postgresql://krikbuzz:ci-only-password@localhost:5432/krikbuzz_test
+        run: python -m unittest tests.integration.test_multi_instance -v

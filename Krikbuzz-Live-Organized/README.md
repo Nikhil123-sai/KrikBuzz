@@ -1,12 +1,78 @@
-# Krikbuzz Live — submission edition
+# Krikbuzz Live — Vercel edition
 
 An always-live, simulated cricket match centre with persistent balls, users,
 predictions, chat and scored innings. The fictional Mumbai Mavericks and
 Delhi Dynamos play six-over innings in a continuous loop.
 
+## Deploy on Vercel (frontend + backend together)
+
+This edition has a root `app.py` and `vercel.json` using the FastAPI
+framework integration and native WebSockets. No frontend build is needed.
+
+1. Extract the archive into a clean folder, open the folder containing
+   `app.py`, `vercel.json`, `requirements.txt` and `run.cmd`, and push its
+   **contents** to GitHub (not the ZIP). Do not commit `.env` or local data.
+2. In the Vercel dashboard, Add New → Project, import the repository.
+   Select FastAPI as the framework, project root `./`, and leave build and
+   install commands at their framework defaults.
+3. In Marketplace / Storage, provision a PostgreSQL database (e.g. Neon)
+   and connect it to the project and its Production environment.
+   Use its pooled PostgreSQL connection string as `DATABASE_URL`.
+4. Configure the following environment variables in Vercel Project Settings.
+   Use a different database and secret for Preview deployments.
+
+| Name | Value |
+|---|---|
+| DATABASE_URL | Connection string injected by Neon or provided by your Postgres host |
+| JWT_SECRET | New random secret, at least 32 characters |
+| AI_API_KEY | Fresh private Groq API key |
+| AI_BASE_URL | https://api.groq.com/openai/v1 |
+| AI_MODEL | llama-3.1-8b-instant (or another supported model) |
+| BALL_INTERVAL | 2.5 |
+| MATCH_ON_DEMAND | true |
+| ADMIN_EMAIL | Your administrator email (optional) |
+| ADMIN_PASSWORD | Long unique admin password, at least 12 characters (optional) |
+
+Generate JWT_SECRET locally: `python -c "import secrets; print(secrets.token_hex(32))"`.
+5. Deploy or redeploy after setting environment variables. Open the Vercel URL.
+   Check `/api/health`, `/api/features` (database should be postgresql),
+   `/docs`, and the home page. Watch the delivery number change every ~2.5s.
+   Native WebSocket endpoint is `wss://YOUR-DOMAIN/ws?matchId=demo&since=0`.
+6. Use your production URL to repeat the 50-client load test and check replay.
+   Disable Vercel deployment protection on the public evaluation URL if applicable.
+
+### Vercel simulation and persistence
+
+The PostgreSQL database is the source of truth. A transaction-scoped advisory
+lock serializes simulator ticks and prediction windows across instances.
+The durable outbox permits fan-out across separate functions, with Redis
+optional. On Vercel, automatic deliveries run while at least one socket is
+connected. The WebSocket is closed gracefully at 270s (under the configured
+300s function limit) and the client reconnects with the last seen sequence.
+When no fans remain connected the match pauses. **This is not a true
+always-running deployment**. For the company's strict always-live criterion,
+run an independent Uvicorn instance on an always-on worker/server with the
+same DATABASE_URL, JWT_SECRET, BALL_INTERVAL, MAX_OVERS and AI credentials,
+and MATCH_ON_DEMAND=false. It can share the same database with Vercel. The
+transactional tick lock prevents double delivery generation. Configure
+SIMULATOR_ENABLED=false on Vercel if only the independent worker should
+produce balls. Without a dedicated worker, deliveries are not generated
+during periods with no connected fan.
+
+SQLite remains available for local development; a Vercel environment without
+DATABASE_URL or a secure JWT_SECRET fails explicitly instead of using
+temporary storage. The production PostgreSQL CI job is defined in
+.github/workflows/postgres.yml and needs to run on GitHub. The remote
+PostgreSQL path and actual Vercel deployment require a live verification.
+
+See also:
+- https://vercel.com/docs/frameworks/backend/fastapi
+- https://vercel.com/docs/functions/websockets
+- https://vercel.com/docs/storage
+
 ## Run locally on Windows
 
-1. Extract this ZIP. Open the **Krikbuzz-Live-Organized** folder (the folder containing
+1. Extract this ZIP. Open the **Krikbuzz-Live-Vercel** folder (the folder containing
    `run.cmd`) in VS Code.
 2. Open a Command Prompt terminal. Run `configure.cmd` to safely enter a **new**
    Groq key (optional for deterministic demo) and generate a private signing
@@ -109,7 +175,7 @@ prevents duplicate automatic ticks. The polling fallback works if Redis
 messages are lost. Multi-instance network tests passed in polling mode;
 actual Redis/container operation still needs to be checked (CI supplies a Redis
 service). The local shared SQLite file is not suitable for multiple hosts.
-For multi-host production use Postgres with durable outbox and a broker.
+For multi-host production set DATABASE_URL to shared Postgres and optionally use Redis as the wake-up broker.
 
 ## Bonus features
 
@@ -131,13 +197,13 @@ For multi-host production use Postgres with durable outbox and a broker.
 ## File organization
 
 ```
-Krikbuzz-Live-Organized/
+Krikbuzz-Live-Vercel/
 ├── backend/
 │   └── krikbuzz/
 │       ├── main.py           # FastAPI entry point and API routes
 │       ├── core/             # configuration, passwords, tokens
 │       ├── match/            # cricket rules, scoring, predictions
-│       ├── storage/          # SQLite schema and queries
+│       ├── storage/          # SQLite/PostgreSQL schema and queries
 │       ├── realtime/         # WebSocket hub and event relay
 │       └── services/         # AI commentary, moderation and push
 ├── frontend/
@@ -162,7 +228,9 @@ Krikbuzz-Live-Organized/
 ├── .env.example
 ├── requirements.txt
 ├── requirements-scale.txt
-├── render.yaml              # root for Render Blueprint discovery
+├── app.py                   # Vercel FastAPI entrypoint
+├── vercel.json              # Vercel function configuration
+├── render.yaml              # optional Render Blueprint
 ├── configure.cmd
 ├── run.cmd
 ├── check-ai.cmd

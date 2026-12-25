@@ -2,7 +2,7 @@
 
 Redis pub/sub is only a low-latency wake-up signal. Polling the durable outbox
 recovers lost broker messages as well as commits made by other instances.
-All instances must share the same SQLite file on a local host volume.
+All cloud instances share PostgreSQL; local instances share a SQLite volume.
 """
 import asyncio
 import logging
@@ -63,8 +63,11 @@ class Relay:
         while True:
             try:
                 self.wake.clear()
+                if config.ON_DEMAND and not self.hub.clients:
+                    await asyncio.sleep(config.POLL_INTERVAL)
+                    continue
                 async with self.hub.lock:
-                    rows=store.events_after(self.cursor)
+                    rows=await asyncio.to_thread(store.events_after,self.cursor)
                     if rows and rows[0][0] > self.cursor + 1:
                         # A suspended process fell outside the relay window.
                         # Force replay from each client's durable sequence.

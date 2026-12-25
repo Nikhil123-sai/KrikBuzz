@@ -3,7 +3,6 @@ import contextlib
 import json
 import logging
 import re
-import sqlite3
 import time
 from pathlib import Path
 from fastapi import FastAPI, Depends, HTTPException, Header, Query, WebSocket, Request
@@ -14,7 +13,7 @@ from typing import Literal
 from backend.krikbuzz.services import ai
 from backend.krikbuzz.core import config
 from backend.krikbuzz.storage import store
-from backend.krikbuzz.storage.db import connect, init_db
+from backend.krikbuzz.storage.db import connect, init_db, close_db, IntegrityError
 from backend.krikbuzz.match.engine import deliver, random_outcome
 from backend.krikbuzz.realtime.hub import Hub
 from backend.krikbuzz.realtime.relay import Relay
@@ -62,6 +61,7 @@ async def refine_commentary(ball):
         line, source=await ai.commentary_with_source(ball)
     async with hub.lock:
         with connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             updated={**ball,"commentary":line,"commentary_source":source}
             conn.execute("UPDATE balls SET payload=? WHERE match_id='demo' AND seq=?",
                          (json.dumps(updated),ball["seq"]))
@@ -79,33 +79,40 @@ async def refine_summary(innings):
     if updated["source"]!="llm":return
     async with hub.lock:
         with connect() as conn:
-            conn.execute("INSERT OR REPLACE INTO innings_highlights VALUES(?,?)",(innings,json.dumps(updated)))
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("INSERT INTO innings_highlights VALUES(?,?) ON CONFLICT(innings) DO UPDATE SET payload=excluded.payload",(innings,json.dumps(updated)))
             store.append_event(conn,{"type":"summaries","summaries":store.summaries(conn)})
     relay.signal()
 
+def persist_ball(outcome, automatic):
+    with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if automatic:
+            # One simulator across all workers sharing the database. Take the next tick
+            # in the same write transaction that persists its delivery.
+            row=conn.execute("SELECT value FROM meta WHERE key='sim_tick'").fetchone()
+            now=time.time()
+            if row and now-float(row[0])<config.BALL_INTERVAL*.95:
+                return None
+            conn.execute("INSERT INTO meta VALUES('sim_tick',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(str(now),))
+        last=store.latest(conn)
+        ball=deliver(last["state"] if last else None,(last["seq"] if last else 0)+1,outcome or random_outcome())
+        ball["next_prediction"]=store.prediction_window(ball)
+        ball["commentary_source"]="facts"
+        ball["published_at"]=time.time()
+        store.save_ball(conn,ball)
+        store.append_event(conn,ball)
+        if ball["over_complete"] or ball["state"]["ended"]:
+            store.append_event(conn,{"type":"leaderboard","leaderboard":store.leaderboard(conn)})
+        if ball["state"]["ended"]:
+            store.append_event(conn,{"type":"summaries","summaries":store.summaries(conn)})
+    return ball
+
 async def create_ball(outcome=None, automatic=False):
     async with hub.lock:
-        with connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            if automatic:
-                # One simulator across same-volume workers. Take the next tick
-                # in the same write transaction that persists its delivery.
-                row=conn.execute("SELECT value FROM meta WHERE key='sim_tick'").fetchone()
-                now=time.time()
-                if row and now-float(row[0])<config.BALL_INTERVAL*.95:
-                    return None
-                conn.execute("INSERT OR REPLACE INTO meta VALUES('sim_tick',?)",(str(now),))
-            last=store.latest(conn)
-            ball=deliver(last["state"] if last else None,(last["seq"] if last else 0)+1,outcome or random_outcome())
-            ball["next_prediction"]=store.prediction_window(ball)
-            ball["commentary_source"]="facts"
-            ball["published_at"]=time.time()
-            store.save_ball(conn,ball)
-            store.append_event(conn,ball)
-            if ball["over_complete"] or ball["state"]["ended"]:
-                store.append_event(conn,{"type":"leaderboard","leaderboard":store.leaderboard(conn)})
-            if ball["state"]["ended"]:
-                store.append_event(conn,{"type":"summaries","summaries":store.summaries(conn)})
+        ball=await asyncio.to_thread(persist_ball,outcome,automatic)
+    if ball is None:
+        return None
     relay.signal()
     task(refine_commentary(ball))
     if ball["state"]["ended"]:task(refine_summary(ball["innings"]))
@@ -116,7 +123,8 @@ async def simulate_forever():
     while True:
         await asyncio.sleep(config.BALL_INTERVAL)
         try:
-            await create_ball(automatic=True)
+            if not config.ON_DEMAND or hub.clients:
+                await create_ball(automatic=True)
         except Exception:
             log.exception("Simulator delivery failed; retrying on next tick")
 
@@ -145,6 +153,7 @@ async def lifespan(app):
         for job in list(jobs):job.cancel()
         await asyncio.gather(*list(jobs),*([sim] if sim else []),return_exceptions=True)
         await relay.close()
+        close_db()
 
 app=FastAPI(title="Krikbuzz Live",version="2.0.0",lifespan=lifespan)
 
@@ -190,10 +199,10 @@ def signup(body:Signup,request:Request):
     try:
         password_hash=hash_password(body.password)
         with connect() as conn:
-            uid=conn.execute("INSERT INTO users(email,name,password_hash) VALUES(?,?,?)",
-                (email,body.name,password_hash)).lastrowid
+            uid=conn.execute("INSERT INTO users(email,name,password_hash) VALUES(?,?,?) RETURNING id",
+                (email,body.name,password_hash)).fetchone()[0]
             row=conn.execute("SELECT * FROM users WHERE id=?",(uid,)).fetchone()
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         raise HTTPException(409,"Email already registered")
     return {"token":issue_token(uid),"user":public_user(row)}
 
@@ -244,7 +253,7 @@ async def predict(match_id:str,body:Prediction,user=Depends(current_user)):
             try:
                 conn.execute("INSERT INTO predictions(match_id,user_id,innings,over,bucket) VALUES(?,?,?,?,?)",
                          (match_id,user["id"],body.innings,body.over,body.bucket))
-            except sqlite3.IntegrityError:
+            except IntegrityError:
                 raise HTTPException(409,"You already predicted this over")
             store.append_event(conn,{"type":"leaderboard","leaderboard":store.leaderboard(conn)})
     relay.signal()
@@ -269,8 +278,8 @@ async def chat(match_id:str,body:Chat,user=Depends(current_user)):
             conn.execute("BEGIN IMMEDIATE")
             if store.chat_rate(conn,user["id"])>=5: raise HTTPException(429,"Slow down: 5 messages per 10 seconds")
             created=time.time()
-            cid=conn.execute("INSERT INTO chat(match_id,user_id,text,created) VALUES(?,?,?,?)",
-                (match_id,user["id"],body.text,created)).lastrowid
+            cid=conn.execute("INSERT INTO chat(match_id,user_id,text,created) VALUES(?,?,?,?) RETURNING id",
+                (match_id,user["id"],body.text,created)).fetchone()[0]
             message={"id":cid,"user_id":user["id"],"name":user["name"],"text":body.text,"created":created}
             store.append_event(conn,{"type":"chat","message":message})
     relay.signal()
@@ -299,6 +308,8 @@ async def websocket(ws:WebSocket,matchId:str="demo",since:int=0):
             conn.execute("BEGIN")
             cursor=store.event_cursor(conn)
             through=conn.execute("SELECT COALESCE(MAX(seq),0) FROM balls WHERE match_id='demo'").fetchone()[0]
+        if config.ON_DEMAND and not hub.clients:
+            relay.cursor=cursor  # no live consumers need the older outbox rows
         queue=hub.subscribe()
     async def writer():
         position = since
@@ -325,7 +336,10 @@ async def websocket(ws:WebSocket,matchId:str="demo",since:int=0):
             await ws.receive_text()
     tasks=[asyncio.create_task(writer()),asyncio.create_task(reader())]
     try:
-        await asyncio.wait(tasks,return_when=asyncio.FIRST_COMPLETED)
+        done, pending = await asyncio.wait(tasks, timeout=270 if config.VERCEL else None,
+                                           return_when=asyncio.FIRST_COMPLETED)
+        if not done:
+            await ws.close(code=1012, reason="Reconnect to resume live match")
     finally:
         hub.unsubscribe(queue)
         for t in tasks:t.cancel()
@@ -335,7 +349,9 @@ async def websocket(ws:WebSocket,matchId:str="demo",since:int=0):
 def features():
     return {"ai_configured":bool(config.AI_API_KEY),"ai_status":ai.provider_status,
             "push_public_key":config.PUSH_PUBLIC_KEY if push.available() else "",
-            "redis_configured":bool(config.REDIS_URL)}
+            "redis_configured":bool(config.REDIS_URL),
+            "database":"postgresql" if config.DATABASE_URL else "sqlite",
+            "simulation_mode":"connected-fans" if config.ON_DEMAND else "continuous"}
 
 class PushSubscription(Input):
     endpoint:str=Field(max_length=2048)
@@ -352,7 +368,7 @@ def subscribe_push(body:PushSubscription,user=Depends(current_user)):
         count=conn.execute("SELECT COUNT(*) FROM push_subscriptions WHERE user_id=?",(user["id"],)).fetchone()[0]
         if count>=5 and not conn.execute("SELECT 1 FROM push_subscriptions WHERE endpoint=? AND user_id=?",(body.endpoint,user["id"])).fetchone():
             raise HTTPException(429,"Maximum 5 subscribed devices")
-        conn.execute("INSERT OR REPLACE INTO push_subscriptions VALUES(?,?,?)",(body.endpoint,user["id"],json.dumps(data)))
+        conn.execute("INSERT INTO push_subscriptions VALUES(?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,payload=excluded.payload",(body.endpoint,user["id"],json.dumps(data)))
     return {"subscribed":True}
 
 @app.post("/api/push/unsubscribe")
